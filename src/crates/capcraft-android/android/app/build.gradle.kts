@@ -2,7 +2,7 @@ import javax.inject.Inject
 import org.gradle.process.ExecOperations
 
 plugins {
-    alias(libs.plugins.android.application)
+    alias(libs.plugins.android.library)
     alias(libs.plugins.kotlin.compose)
 }
 
@@ -10,45 +10,12 @@ plugins {
 // crate (src/crates/capcraft-android), which sits in Concat's cargo workspace (src/) two folders up.
 // Build it in the environment Concat's src/scripts/mobile-env.sh describes (FFmpeg and sherpa-onnx
 // for the phone, from src/scripts/ffmpeg-mobile.sh and sherpa-mobile.sh).
-val crateDir: File = rootDir.parentFile
+// projectDir (not rootDir) so a host app can include this module from its own build too.
+val crateDir: File = projectDir.parentFile.parentFile
 val cargoWorkspaceDir: File = crateDir.parentFile.parentFile
 val rustAbis: List<String> =
     providers.gradleProperty("capcraft.abis").getOrElse("arm64-v8a").split(',').map { it.trim() }.filter { it.isNotEmpty() }
 val minApi = 29
-
-// The app's version: gradle.properties' capcraft.version. The version code follows from it
-// (0.0.1-beta → 101, 0.0.1-beta.2 → 102, 0.0.1 → 199, 0.1.0-beta → 10001), times ten plus the ABI
-// of a one-ABI build (armeabi-v7a 1, arm64-v8a 2, x86_64 3; 0 for several).
-val appVersion: String = providers.gradleProperty("capcraft.version").get()
-val appVersionCode: Int = run {
-    val m = requireNotNull(Regex("""(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z-]+?(\.(\d+))?)?""").matchEntire(appVersion)) {
-        "capcraft.version $appVersion is not a version like 1.2.3, 1.2.3-beta or 1.2.3-beta.4"
-    }
-    val (major, minor, patch) = m.groupValues.subList(1, 4).map { it.toInt() }
-    val pre = if (m.groupValues[4].isEmpty()) null else m.groupValues[6].toIntOrNull() ?: 1
-    require(minor < 100 && patch < 100 && (pre ?: 1) in 1..98) {
-        "capcraft.version $appVersion: minor and patch must be under 100, and a pre-release's number 1 to 98"
-    }
-    val base = ((major * 100 + minor) * 100 + patch) * 100 + (pre ?: 99)
-    providers.gradleProperty("capcraft.versionCode").orNull?.let { listed ->
-        require(listed.trim().toIntOrNull() == base) {
-            "gradle.properties: capcraft.versionCode=$listed, but version $appVersion's is $base (set both before tagging)"
-        }
-    }
-    val abi = when (rustAbis.singleOrNull()) {
-        "armeabi-v7a" -> 1
-        "arm64-v8a" -> 2
-        "x86_64" -> 3
-        else -> 0
-    }
-    base * 10 + abi
-}
-
-// The release key, when the build is given one (the release workflow passes it from the
-// repository's secrets). Without one a release build is signed with the debug key; with
-// -Pcapcraft.unsigned=true (F-Droid's build) it is not signed at all.
-val releaseKeystore: String? = providers.environmentVariable("CAPCRAFT_KEYSTORE").orNull
-val unsignedRelease: Boolean = providers.gradleProperty("capcraft.unsigned").orNull == "true"
 
 /** rustup's `cargo`, else `cargo` from PATH; `CARGO` overrides. */
 val cargoExecutable: String = run {
@@ -253,43 +220,12 @@ android {
     ndkVersion = "29.0.14206865"
 
     defaultConfig {
-        applicationId = "io.github.artcraftandroid.capcraft"
+        // Library module: no applicationId, version or signing — the host app owns those.
         minSdk = minApi
-        targetSdk = 36
-        versionCode = appVersionCode
-        versionName = appVersion
         ndk { abiFilters.addAll(rustAbis) }
+        consumerProguardFiles("proguard-rules.pro")
     }
 
-    signingConfigs {
-        if (releaseKeystore != null) {
-            create("release") {
-                storeFile = file(releaseKeystore)
-                storePassword = providers.environmentVariable("CAPCRAFT_KEYSTORE_PASSWORD").orNull
-                keyAlias = providers.environmentVariable("CAPCRAFT_KEY_ALIAS").orNull
-                keyPassword = providers.environmentVariable("CAPCRAFT_KEY_PASSWORD").orNull
-            }
-        }
-    }
-
-    buildTypes {
-        debug {
-            applicationIdSuffix = ".debug"
-        }
-        release {
-            isMinifyEnabled = true
-            isShrinkResources = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = if (unsignedRelease) null else signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
-            // reproducible builds: no record of the checkout in the APK
-            vcsInfo { include = false }
-        }
-    }
-    // reproducible builds: no dependency metadata signing block (F-Droid's check rejects it)
-    dependenciesInfo {
-        includeInApk = false
-        includeInBundle = false
-    }
     packaging {
         // the native libraries stay uncompressed and page-aligned, so they load in place
         jniLibs { useLegacyPackaging = false }

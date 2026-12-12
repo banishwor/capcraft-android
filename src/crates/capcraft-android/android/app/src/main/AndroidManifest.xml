@@ -18,38 +18,20 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
-    <application
-        android:name=".CapCraftApplication"
-        android:allowBackup="false"
-        android:enableOnBackInvokedCallback="true"
-        android:icon="@mipmap/ic_launcher"
-        android:label="@string/app_name"
-        android:roundIcon="@mipmap/ic_launcher"
-        android:supportsRtl="true"
-        android:theme="@style/Theme.CapCraft">
-
+    <!-- Library module: no android:name/icon/label/theme here — the host app owns those.
+         The editor activity is not exported and has no launcher/share intent-filters;
+         the host launches it with an explicit intent. -->
+    <application>
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density"
-            android:exported="true"
-            android:launchMode="singleTask"
+            android:exported="false"
+            android:launchMode="singleTop"
             android:screenOrientation="portrait"
-            android:windowSoftInputMode="adjustResize">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-            <!-- videos and photos shared to CapCraft start a new project -->
-            <intent-filter android:label="@string/share_label">
-                <action android:name="android.intent.action.SEND" />
-                <action android:name="android.intent.action.SEND_MULTIPLE" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="video/*" />
-                <data android:mimeType="image/*" />
-            </intent-filter>
-        </activity>
+            android:theme="@style/Theme.CapCraft"
+            android:windowSoftInputMode="adjustResize" />
 
-        <!-- finished videos handed to other apps (share) -->
+        <!-- finished videos handed to other apps (share); the authority follows the host app -->
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.files"

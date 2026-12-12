@@ -56,6 +56,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import io.github.artcraftandroid.capcraft.ClariStatusHandoff
 import io.github.artcraftandroid.capcraft.core.Motion
 import io.github.artcraftandroid.capcraft.engine.Media
 import io.github.artcraftandroid.capcraft.engine.Threads
@@ -85,6 +86,15 @@ fun EditorScreen(path: String, incoming: List<Uri>, then: String? = null, close:
     val scope = rememberCoroutineScope()
     var exporting by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { vm.open(incoming, then) }
+    // ClariStatus handoff preset: 1440 short side at 50 Mbps, unless already chosen.
+    LaunchedEffect(Unit) {
+        if (ClariStatusHandoff.enabled) {
+            if (vm.exportResolution == null) vm.exportResolution = 1440
+            if (vm.exportMbps == null) vm.exportMbps = 50
+            vm.exportGif = false
+            vm.exportPhoto = false
+        }
+    }
     // the picker marks what this project holds already
     androidx.compose.runtime.DisposableEffect(path) {
         io.github.artcraftandroid.capcraft.ui.common.MediaPick.project = path
