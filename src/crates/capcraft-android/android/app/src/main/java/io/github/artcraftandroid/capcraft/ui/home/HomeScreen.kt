@@ -544,18 +544,14 @@ private fun EditTab(
         Box(Modifier.fillMaxWidth()) {
             HeroArt(Modifier.matchParentSize())
             Column(Modifier.fillMaxWidth().statusBarsPadding()) {
-                Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Spacer(Modifier.weight(1f))
-                    Box(Modifier.size(44.dp).clip(RoundedCornerShape(22.dp)).clickable(onClick = onSearch), contentAlignment = Alignment.Center) {
-                        Glyph(LucideIcons.Search, Color.White, size = 24.dp, description = "Search projects")
-                    }
-                }
+                // ClariStatus: home search icon removed (it only searched project names; Projects tab search stays).
+                Spacer(Modifier.height(48.dp))
                 Spacer(Modifier.height(176.dp))
                 Column(Modifier.padding(horizontal = 16.dp).clickable(onClick = onNewVideo)) {
                     Text("Ready when you are", style = ink(14f, color = Color.White.copy(alpha = 0.92f)))
                     Spacer(Modifier.height(2.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Make your next video", style = ink(21f, FontWeight.Bold, Color.White))
+                        Text("Edit before you post", style = ink(21f, FontWeight.Bold, Color.White))
                         Spacer(Modifier.width(6.dp))
                         Box(Modifier.size(18.dp).clip(RoundedCornerShape(4.dp)).background(Color.White.copy(alpha = 0.3f)), contentAlignment = Alignment.Center) {
                             Glyph(LucideIcons.ChevronRight, Color.White, size = 14.dp)
@@ -575,6 +571,11 @@ private fun EditTab(
             }
         }
         if (projects.isNotEmpty()) {
+            Text(
+                "Recent projects",
+                style = ink(15f, FontWeight.Bold),
+                modifier = Modifier.padding(start = 16.dp, bottom = 8.dp),
+            )
             // the recent projects scroll under a narrow card pinned at the right that opens them all,
             // as the reference's strip
             Box(Modifier.fillMaxWidth()) {
@@ -588,7 +589,12 @@ private fun EditTab(
                     Modifier.align(Alignment.CenterEnd).padding(end = 16.dp).size(46.dp, 70.dp)
                         .clip(RoundedCornerShape(6.dp)).background(Home.More).clickable(onClick = onAllProjects),
                     contentAlignment = Alignment.Center,
-                ) { Glyph(LucideIcons.ChevronRight, Color.White, size = 24.dp, description = "All projects") }
+) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Glyph(LucideIcons.ChevronRight, Color.White, size = 24.dp, description = "All projects")
+                        Text("All", style = ink(11f, FontWeight.Medium, Color.White))
+                    }
+                }
             }
             Spacer(Modifier.height(12.dp))
         }
