@@ -571,7 +571,10 @@ private fun EditTab(
                 // Host header (ClariStatus branding + WhatsApp status) sits
                 // in the hero itself: one surface, no stacked block above.
                 header()
-                Spacer(Modifier.height(72.dp))
+                // Kept tight so the first tools row (icon + label) fits
+                // above the pinned host action at rest on a 640dp-tall
+                // screen; 72dp sliced the labels at the scroll fold.
+                Spacer(Modifier.height(40.dp))
                 Column(Modifier.padding(horizontal = 16.dp).clickable(onClick = onNewVideo)) {
                     Text("Ready when you are", style = ink(14f, color = Color.White.copy(alpha = 0.92f)))
                     Spacer(Modifier.height(2.dp))
@@ -583,8 +586,8 @@ private fun EditTab(
                         }
                     }
                 }
-                Spacer(Modifier.height(16.dp))
-                Row(Modifier.fillMaxWidth().height(112.dp).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Spacer(Modifier.height(12.dp))
+                Row(Modifier.fillMaxWidth().height(104.dp).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     CreateCard("New video", Modifier.weight(1.7f), onNewVideo) {
                         Glyph(LucideIcons.Plus, Home.OnInk, size = 18.dp)
                     }
@@ -592,7 +595,7 @@ private fun EditTab(
                         Glyph(LucideIcons.Image, Home.OnInk, size = 16.dp)
                     }
                 }
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(12.dp))
             }
         }
         if (projects.isNotEmpty() || hasConversions) {
