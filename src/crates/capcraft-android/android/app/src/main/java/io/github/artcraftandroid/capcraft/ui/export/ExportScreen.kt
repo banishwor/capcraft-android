@@ -76,6 +76,7 @@ import java.util.Locale
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -98,6 +99,12 @@ fun ExportScreen(vm: EditorViewModel, onClose: () -> Unit, onHome: () -> Unit) {
     var progress by remember { mutableFloatStateOf(0f) }
     // a new try after a failure starts the export again
     var attempt by remember { mutableIntStateOf(0) }
+    // One automatic retry at identical settings: a first export can fail
+    // transiently while a codec/resource is still being released, then
+    // succeed unchanged on Try again (r15 phone evidence). Never retry a
+    // user cancel; the engine only renames output on success, so this
+    // cannot publish a duplicate or partial file.
+    var autoRetried by remember { mutableStateOf(false) }
     // the notification an export in the background shows its progress in; asked for once
     val notify = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
@@ -153,6 +160,7 @@ fun ExportScreen(vm: EditorViewModel, onClose: () -> Unit, onHome: () -> Unit) {
             }
 
             override fun onDone(path: String) {
+                android.util.Log.i("CapCraft", "export attempt $attempt succeeded autoRetried=$autoRetried")
                 if (ClariStatusHandoff.enabled) {
                     // Handoff: keep the exported file where the engine wrote it (cache/exports)
                     // and return its path to the caller instead of publishing to MediaStore,
@@ -169,9 +177,28 @@ fun ExportScreen(vm: EditorViewModel, onClose: () -> Unit, onHome: () -> Unit) {
             }
 
             override fun onFailed(message: String, cancelled: Boolean) {
-                ExportService.finish(appContext, if (cancelled) null else "Export failed")
+                android.util.Log.w(
+                    "CapCraft",
+                    "export attempt $attempt failed cancelled=$cancelled autoRetried=$autoRetried: $message",
+                )
                 scope.launch(Dispatchers.Main) {
-                    if (cancelled) onClose() else stage = Stage.Failed(message)
+                    when {
+                        cancelled -> {
+                            ExportService.finish(appContext, null)
+                            onClose()
+                        }
+                        !autoRetried -> {
+                            autoRetried = true
+                            progress = 0f
+                            stage = Stage.Running(0f)
+                            delay(750)
+                            attempt++
+                        }
+                        else -> {
+                            ExportService.finish(appContext, "Export failed")
+                            stage = Stage.Failed(message)
+                        }
+                    }
                 }
             }
         }
@@ -191,8 +218,20 @@ fun ExportScreen(vm: EditorViewModel, onClose: () -> Unit, onHome: () -> Unit) {
             }
         }
         started.onFailure {
-            ExportService.finish(appContext, null)
-            stage = Stage.Failed(it.userMessage)
+            android.util.Log.w(
+                "CapCraft",
+                "export attempt $attempt start failed autoRetried=$autoRetried: ${it.userMessage}",
+            )
+            if (!autoRetried) {
+                autoRetried = true
+                progress = 0f
+                stage = Stage.Running(0f)
+                delay(750)
+                attempt++
+            } else {
+                ExportService.finish(appContext, null)
+                stage = Stage.Failed(it.userMessage)
+            }
         }
     }
 
@@ -300,6 +339,7 @@ fun ExportScreen(vm: EditorViewModel, onClose: () -> Unit, onHome: () -> Unit) {
                     Spacer(Modifier.height(20.dp))
                     Box(
                         Modifier.clip(RoundedCornerShape(8.dp)).background(Palette.Accent).clickable {
+                            autoRetried = false
                             progress = 0f
                             stage = Stage.Running(0f)
                             attempt++
