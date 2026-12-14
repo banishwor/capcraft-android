@@ -30,8 +30,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -216,6 +216,19 @@ fun HomeScreen(
     shared: List<Uri>,
     consumeShared: () -> Unit,
     open: (path: String, incoming: List<Uri>, then: String?) -> Unit,
+    // ClariStatus host slots: the library cannot import the app, so the
+    // host supplies branding/status, conversion tiles, the pinned home
+    // action and its Settings rows; defaults keep the library standalone.
+    tab: Int = 0,
+    onTabChange: (Int) -> Unit = {},
+    header: @Composable () -> Unit = {},
+    conversionTiles: @Composable () -> Unit = {},
+    hasConversions: Boolean = false,
+    homeBottom: @Composable () -> Unit = {},
+    settingsAccount: @Composable () -> Unit = {},
+    hasSettingsAccount: Boolean = false,
+    settingsApp: @Composable () -> Unit = {},
+    aboutContent: (@Composable () -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     var projects by remember { mutableStateOf<List<ProjectSummary>?>(null) }
@@ -226,8 +239,7 @@ fun HomeScreen(
     var message by remember { mutableStateOf<String?>(null) }
     var licences by remember { mutableStateOf(false) }
     var about by remember { mutableStateOf(false) }
-    /** 0 Edit, 1 Projects, 2 Me. */
-    var tab by remember { mutableIntStateOf(0) }
+    /** 0 Home, 1 Projects, 2 Settings; hoisted so the host's status tap can land on Settings. */
     var searching by remember { mutableStateOf(false) }
     /** Projects ticked in Select; null when not selecting. */
     var managing by remember { mutableStateOf<Set<String>?>(null) }
@@ -342,7 +354,7 @@ fun HomeScreen(
         when {
             managing != null -> managing = null
             searching -> searching = false
-            else -> tab = 0
+            else -> onTabChange(0)
         }
     }
 
@@ -379,8 +391,11 @@ fun HomeScreen(
                             }
                         },
                         onOpen = { edit(it.path, emptyList(), null) },
-                        onAllProjects = { tab = 1 },
-                        onSearch = { tab = 1; searching = true },
+                        header = header,
+                        conversionTiles = conversionTiles,
+                        hasConversions = hasConversions,
+                        onAllProjects = { onTabChange(1) },
+                        onSearch = { onTabChange(1); searching = true },
                     )
                     1 -> ProjectsTab(
                         projects = projects,
@@ -396,7 +411,7 @@ fun HomeScreen(
                         onShowTrash = { showingTrash = it; managing = null },
                         onTrashMenu = { trashMenu = it },
                     )
-                    else -> MeTab(onLicences = { licences = true }, onAbout = { about = true }, onCleared = { message = it })
+                    else -> SettingsTab(onLicences = { licences = true }, onAbout = { about = true }, onCleared = { message = it }, account = settingsAccount, hasAccount = hasSettingsAccount, app = settingsApp)
                 }
             }
             val picked = managing
@@ -408,8 +423,9 @@ fun HomeScreen(
                     onDelete = { deletingMany = true },
                 )
             } else {
+                if (tab == 0) homeBottom()
                 BottomBar(tab, latest = projects?.firstOrNull { it.path == JustEdited.path }) {
-                    tab = it
+                    onTabChange(it)
                     searching = false
                 }
             }
@@ -522,7 +538,12 @@ fun HomeScreen(
                 }
             }
         }
-        if (about) AboutScreen(onBack = { about = false })
+        if (about) {
+            val customAbout = aboutContent
+            if (customAbout != null) Page("About", onBack = { about = false }) {
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp)) { customAbout() }
+            } else AboutScreen(onBack = { about = false })
+        }
         if (licences) LicencesScreen(onBack = { licences = false })
         Toast(message) { message = null }
     }
@@ -539,14 +560,18 @@ private fun EditTab(
     onOpen: (ProjectSummary) -> Unit,
     onAllProjects: () -> Unit,
     onSearch: () -> Unit,
+    header: @Composable () -> Unit = {},
+    conversionTiles: @Composable () -> Unit = {},
+    hasConversions: Boolean = false,
 ) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Box(Modifier.fillMaxWidth()) {
             HeroArt(Modifier.matchParentSize())
             Column(Modifier.fillMaxWidth().statusBarsPadding()) {
-                // ClariStatus: home search icon removed (it only searched project names; Projects tab search stays).
-                Spacer(Modifier.height(48.dp))
-                Spacer(Modifier.height(176.dp))
+                // Host header (ClariStatus branding + WhatsApp status) sits
+                // in the hero itself: one surface, no stacked block above.
+                header()
+                Spacer(Modifier.height(72.dp))
                 Column(Modifier.padding(horizontal = 16.dp).clickable(onClick = onNewVideo)) {
                     Text("Ready when you are", style = ink(14f, color = Color.White.copy(alpha = 0.92f)))
                     Spacer(Modifier.height(2.dp))
@@ -570,26 +595,27 @@ private fun EditTab(
                 Spacer(Modifier.height(16.dp))
             }
         }
-        if (projects.isNotEmpty()) {
+        if (projects.isNotEmpty() || hasConversions) {
             Text(
                 "Recent projects",
                 style = ink(15f, FontWeight.Bold),
                 modifier = Modifier.padding(start = 16.dp, bottom = 8.dp),
             )
-            // the recent projects scroll under a narrow card pinned at the right that opens them all,
-            // as the reference's strip
-            Box(Modifier.fillMaxWidth()) {
-                LazyRow(
-                    contentPadding = PaddingValues(start = 16.dp, end = 70.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    items(projects.take(12), key = { it.path }) { p -> StripTile(p) { onOpen(p) } }
-                }
+            // Conversions (host tiles, Posted + Repost) live inside the
+            // same Recent projects strip as editor projects: one section.
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                conversionTiles()
+                projects.take(12).forEach { p -> StripTile(p) { onOpen(p) } }
                 Box(
-                    Modifier.align(Alignment.CenterEnd).padding(end = 16.dp).size(46.dp, 70.dp)
+                    Modifier.size(46.dp, 70.dp)
                         .clip(RoundedCornerShape(6.dp)).background(Home.More).clickable(onClick = onAllProjects),
                     contentAlignment = Alignment.Center,
-) {
+                ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Glyph(LucideIcons.ChevronRight, Color.White, size = 24.dp, description = "All projects")
                         Text("All", style = ink(11f, FontWeight.Medium, Color.White))
@@ -598,19 +624,29 @@ private fun EditTab(
             }
             Spacer(Modifier.height(12.dp))
         }
-        SHORTCUTS.chunked(3).forEach { row ->
-            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
-                row.forEach { s ->
-                    Column(
-                        Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).clickable { onShortcut(s) }.padding(vertical = 22.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Glyph(s.icon, Home.Ink, size = 26.dp)
-                        Spacer(Modifier.height(10.dp))
-                        Text(s.label, style = ink(13f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        // Tools in grey boxes, as the target home draws them (deliberate
+        // deviation from the bare-icon grid; screenshot vote judges it).
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            SHORTCUTS.chunked(3).forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    row.forEach { s ->
+                        Column(
+                            Modifier.weight(1f).height(92.dp).clip(RoundedCornerShape(12.dp))
+                                .background(Home.Tile).clickable { onShortcut(s) }
+                                .padding(horizontal = 4.dp, vertical = 14.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            Glyph(s.icon, Home.Ink, size = 26.dp)
+                            Spacer(Modifier.height(10.dp))
+                            Text(s.label, style = ink(13f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
+                    repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                 }
-                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
         Spacer(Modifier.height(16.dp))
@@ -1001,9 +1037,9 @@ private fun BottomBar(tab: Int, latest: ProjectSummary?, onTab: (Int) -> Unit) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(Home.Hairline))
         Row(Modifier.fillMaxWidth().height(58.dp)) {
             listOf(
-                Triple("Edit", LucideIcons.Scissors, 0),
+                Triple("Home", LucideIcons.House, 0),
                 Triple("Projects", LucideIcons.Folder, 1),
-                Triple("Me", LucideIcons.UserRound, 2),
+                Triple("Settings", LucideIcons.Settings, 2),
             ).forEach { (label, icon, i) ->
                 val on = tab == i
                 Column(
@@ -1013,7 +1049,6 @@ private fun BottomBar(tab: Int, latest: ProjectSummary?, onTab: (Int) -> Unit) {
                 ) {
                     when {
                         i == 1 && on -> Glyph(MaterialIcons.FolderFill, Home.Ink, size = 25.dp)
-                        i == 0 && on -> Glyph(MaterialIcons.ContentCut, Home.Ink, size = 24.dp)
                         i == 1 && cover != null -> Image(
                             cover.asImageBitmap(),
                             contentDescription = null,
@@ -1030,11 +1065,28 @@ private fun BottomBar(tab: Int, latest: ProjectSummary?, onTab: (Int) -> Unit) {
     }
 }
 
-// ── Me ──
+// ── Settings ──
+
+/** A muted section label above a group of settings rows. */
+@Composable
+private fun SettingsSection(label: String) {
+    Text(
+        label,
+        style = ink(13f, FontWeight.SemiBold, Home.Muted),
+        modifier = Modifier.padding(start = 20.dp, top = 18.dp, bottom = 4.dp),
+    )
+}
 
 /** The app's settings: one tall row a setting, its value or a chevron at the right. */
 @Composable
-private fun MeTab(onLicences: () -> Unit, onAbout: () -> Unit, onCleared: (String) -> Unit) {
+private fun SettingsTab(
+    onLicences: () -> Unit,
+    onAbout: () -> Unit,
+    onCleared: (String) -> Unit,
+    account: @Composable () -> Unit = {},
+    hasAccount: Boolean = false,
+    app: @Composable () -> Unit = {},
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val version = remember { appVersion(context) }
@@ -1046,9 +1098,16 @@ private fun MeTab(onLicences: () -> Unit, onAbout: () -> Unit, onCleared: (Strin
             Text("Settings", style = ink(22f, FontWeight.Bold))
         }
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+            if (hasAccount) {
+                SettingsSection("Account")
+                account()
+            }
+            SettingsSection("App")
+            app()
             SettingRow("Clear cache", cache?.let(::size) ?: "") { clearing = true }
+            SettingsSection("About")
             SettingRow("Licences", null, onLicences)
-            SettingRow("About CapCraft", null, onAbout)
+            SettingRow("About", null, onAbout)
             SettingRow("Version", version, null)
         }
     }
@@ -1167,13 +1226,20 @@ private fun clearCaches(context: android.content.Context): Long {
 @Composable
 private fun LicencesScreen(onBack: () -> Unit) {
     val context = LocalContext.current
-    val files = listOf(
+    val known = listOf(
         "NOTICE.md" to "CapCraft",
         "LICENSE.txt" to "GNU Affero General Public License",
         "THIRD_PARTY_NOTICES.md" to "Engine third-party notices",
         "LICENSE-lucide.txt" to "Lucide icons",
         "LICENSE-material-symbols.txt" to "Material Symbols",
     )
+    // Union with every other licence file the host ships (font licences,
+    // vision-model notice, ...): merging Settings must lose neither set.
+    val files = remember {
+        val shipped = runCatching { context.assets.list("licences")?.sorted().orEmpty() }
+            .getOrDefault(emptyList())
+        known + shipped.filter { name -> known.none { it.first == name } }.map { it to it }
+    }
     var open by remember { mutableStateOf<String?>(null) }
     Page(files.firstOrNull { it.first == open }?.second ?: "Licences", onBack = { if (open != null) open = null else onBack() }) {
         val file = open
