@@ -46,11 +46,18 @@ class MainActivity : ComponentActivity() {
         )
         super.onCreate(savedInstanceState)
         shared.value = sharedUris(intent)
-        val app = application as CapCraftApplication
+        ClariStatusHandoff.update(intent)
+        ClariStatusHandoff.onExported = { path ->
+            runOnUiThread {
+                setResult(RESULT_OK, Intent().putExtra(ClariStatusHandoff.EXTRA_EXPORT_PATH, path))
+                finish()
+            }
+        }
+        val engine = CapCraftEngine.init(this)
         setContent {
             CapCraftTheme {
                 var ready by remember { mutableStateOf<Result<Unit>?>(null) }
-                LaunchedEffect(Unit) { ready = app.engine.await() }
+                LaunchedEffect(Unit) { ready = engine.await() }
                 when (val r = ready) {
                     null -> Loading()
                     else -> r.fold(
@@ -64,7 +71,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         shared.value = sharedUris(intent)
+        ClariStatusHandoff.update(intent)
+    }
+
+    override fun onDestroy() {
+        ClariStatusHandoff.onExported = null
+        super.onDestroy()
     }
 
     private fun sharedUris(intent: Intent?): List<Uri> {

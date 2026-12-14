@@ -12,6 +12,7 @@ import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import io.github.artcraftandroid.capcraft.MainActivity
 
 /**
  * Keeps the app alive while a video exports with the app in the background, as a foreground
@@ -48,7 +49,9 @@ class ExportService : Service() {
 
         /** Opens the app where it was, from a notification. */
         private fun opening(context: Context): PendingIntent? {
-            val launch = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return null
+            // The editor activity itself: as a library there is no CapCraft launcher to open,
+            // and the host's launcher is not where the export lives.
+            val launch = Intent(context, MainActivity::class.java)
             launch.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
             return PendingIntent.getActivity(context, 0, launch, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         }
